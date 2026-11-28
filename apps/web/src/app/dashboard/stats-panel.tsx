@@ -40,7 +40,7 @@ export default function StatsPanel({ linkId }: { linkId?: string }) {
     trpc.links.stats.queryOptions({
       id: linkId,
       days,
-      tzOffsetMinutes: new Date().getTimezoneOffset(),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     }),
   );
 

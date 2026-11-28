@@ -1,9 +1,15 @@
 import type { Session } from "@shortlink/auth";
 import { click, link } from "@shortlink/db/schema/links";
 import { createTestDb } from "@shortlink/db/testing";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { appRouter } from "../src/routers";
+import * as slugs from "../src/slugs";
+
+vi.mock("../src/slugs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/slugs")>();
+  return { ...actual, generateSlug: vi.fn(actual.generateSlug) };
+});
 
 let ctx: Awaited<ReturnType<typeof createTestDb>>;
 const session = { user: { id: "admin" } } as unknown as Session;
@@ -66,6 +72,50 @@ describe("links.create", () => {
     ["an invalid slug", { url: "https://example.com", slug: "no spaces" }],
   ])("rejects %s", async (_name, input) => {
     await expect(asAdmin().links.create(input)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+});
+
+describe("concurrent slug conflicts", () => {
+  it("lets exactly one of several simultaneous creates win a custom slug", async () => {
+    const results = await Promise.allSettled(
+      Array.from({ length: 6 }, () =>
+        asAdmin().links.create({ url: "https://example.com/race", slug: "race" }),
+      ),
+    );
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    for (const result of results) {
+      if (result.status === "rejected") expect(result.reason).toMatchObject({ code: "CONFLICT" });
+    }
+  });
+
+  it("retries when a generated slug collides on insert", async () => {
+    await asAdmin().links.create({ url: "https://example.com/taken", slug: "Taken1" });
+    vi.mocked(slugs.generateSlug).mockReturnValueOnce("Taken1").mockReturnValueOnce("Fresh2");
+
+    const created = await asAdmin().links.create({ url: "https://example.com/retry" });
+    expect(created?.slug).toBe("Fresh2");
+  });
+
+  it("gives up after repeated generated collisions", async () => {
+    vi.mocked(slugs.generateSlug).mockReturnValue("Taken1");
+    await expect(asAdmin().links.create({ url: "https://example.com/x" })).rejects.toMatchObject({
+      code: "INTERNAL_SERVER_ERROR",
+    });
+    vi.mocked(slugs.generateSlug).mockReset();
+  });
+
+  it("reports a conflict when two links are renamed to the same slug at once", async () => {
+    const [a, b] = await Promise.all([
+      asAdmin().links.create({ url: "https://example.com/a", slug: "ren-a" }),
+      asAdmin().links.create({ url: "https://example.com/b", slug: "ren-b" }),
+    ]);
+    const results = await Promise.allSettled([
+      asAdmin().links.update({ id: a!.id, slug: "shared" }),
+      asAdmin().links.update({ id: b!.id, slug: "shared" }),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect(rejected.reason).toMatchObject({ code: "CONFLICT" });
   });
 });
 
@@ -162,6 +212,14 @@ describe("links.stats", () => {
     const [counted] = await ctx.db.select().from(link);
     expect((await asAdmin().links.stats({ id: counted!.id, days: 7 })).byDay).toHaveLength(7);
     expect((await asAdmin().links.stats({})).byDay).toHaveLength(30);
+  });
+
+  it("accepts IANA time zones and rejects unknown ones", async () => {
+    const stats = await asAdmin().links.stats({ days: 3, timeZone: "America/New_York" });
+    expect(stats.byDay).toHaveLength(3);
+    await expect(
+      asAdmin().links.stats({ days: 3, timeZone: "Mars/Olympus_Mons" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
   it("validates the range", async () => {

@@ -3,19 +3,17 @@ import { TRPCError } from "@trpc/server";
 import { count, countDistinct, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import type { Database } from "@shortlink/db";
-
 import { protectedProcedure, router } from "../index";
 import { generateSlug, slugSchema, targetUrlSchema } from "../slugs";
 import { getStats } from "../stats";
+import { isValidTimeZone } from "../timezone";
 
-async function slugTaken(db: Database, slug: string) {
-  const [existing] = await db
-    .select({ id: link.id })
-    .from(link)
-    .where(eq(link.slug, slug))
-    .limit(1);
-  return Boolean(existing);
+// True when the error (or one it wraps) is a violation of the unique index on `link.slug`.
+function isSlugConflict(error: unknown) {
+  for (let e = error; e instanceof Error; e = e.cause) {
+    if (e.message.includes("UNIQUE constraint failed: link.slug")) return true;
+  }
+  return false;
 }
 
 function conflict() {
@@ -56,27 +54,34 @@ export const linksRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      let slug = input.slug;
-      if (slug) {
-        if (await slugTaken(ctx.db, slug)) throw conflict();
-      } else {
-        for (let attempt = 0; attempt < 5 && !slug; attempt++) {
-          const candidate = generateSlug();
-          if (!(await slugTaken(ctx.db, candidate))) slug = candidate;
+      // The unique index is the source of truth; a lost race surfaces as a slug conflict on insert.
+      const insert = async (slug: string) => {
+        try {
+          const [created] = await ctx.db
+            .insert(link)
+            .values({ slug, targetUrl: input.url, title: input.title || null })
+            .returning();
+          return created;
+        } catch (error) {
+          if (isSlugConflict(error)) return null;
+          throw error;
         }
-        if (!slug) {
-          throw new TRPCError({
-            code: "INTERNAL_SERVER_ERROR",
-            message: "Could not generate a unique slug",
-          });
-        }
+      };
+
+      if (input.slug) {
+        const created = await insert(input.slug);
+        if (!created) throw conflict();
+        return created;
       }
 
-      const [created] = await ctx.db
-        .insert(link)
-        .values({ slug, targetUrl: input.url, title: input.title || null })
-        .returning();
-      return created;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const created = await insert(generateSlug());
+        if (created) return created;
+      }
+      throw new TRPCError({
+        code: "INTERNAL_SERVER_ERROR",
+        message: "Could not generate a unique slug",
+      });
     }),
 
   update: protectedProcedure
@@ -92,25 +97,22 @@ export const linksRouter = router({
     .mutation(async ({ ctx, input }) => {
       const { id, url, slug, title, enabled } = input;
 
-      if (slug) {
-        const [owner] = await ctx.db
-          .select({ id: link.id })
-          .from(link)
-          .where(eq(link.slug, slug))
-          .limit(1);
-        if (owner && owner.id !== id) throw conflict();
+      let updated;
+      try {
+        [updated] = await ctx.db
+          .update(link)
+          .set({
+            ...(url !== undefined && { targetUrl: url }),
+            ...(slug !== undefined && { slug }),
+            ...(title !== undefined && { title: title || null }),
+            ...(enabled !== undefined && { enabled }),
+          })
+          .where(eq(link.id, id))
+          .returning();
+      } catch (error) {
+        if (isSlugConflict(error)) throw conflict();
+        throw error;
       }
-
-      const [updated] = await ctx.db
-        .update(link)
-        .set({
-          ...(url !== undefined && { targetUrl: url }),
-          ...(slug !== undefined && { slug }),
-          ...(title !== undefined && { title: title || null }),
-          ...(enabled !== undefined && { enabled }),
-        })
-        .where(eq(link.id, id))
-        .returning();
       if (!updated) throw new TRPCError({ code: "NOT_FOUND", message: "Link not found" });
       return updated;
     }),
@@ -127,14 +129,14 @@ export const linksRouter = router({
       z.object({
         id: z.string().optional(),
         days: z.number().int().min(1).max(365).default(30),
-        tzOffsetMinutes: z.number().int().min(-840).max(840).default(0),
+        timeZone: z.string().refine(isValidTimeZone, "Unknown time zone").default("UTC"),
       }),
     )
     .query(({ ctx, input }) =>
       getStats(ctx.db, {
         linkId: input.id,
         days: input.days,
-        tzOffsetMinutes: input.tzOffsetMinutes,
+        timeZone: input.timeZone,
       }),
     ),
 });

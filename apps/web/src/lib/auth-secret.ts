@@ -47,8 +47,9 @@ function tryCreate(file: string, tmp: string, secret: string) {
 
 // Returns the secret that ended up on disk, which is another process's if it won the race.
 function publish(file: string, secret: string) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, secret, { mode: FILE_MODE });
+  // A random suffix, not the PID: containers sharing a data folder can all run as PID 1.
+  const tmp = `${file}.${randomBytes(8).toString("hex")}.tmp`;
+  writeFileSync(tmp, secret, { flag: "wx", mode: FILE_MODE });
   try {
     if (tryCreate(file, tmp, secret)) return secret;
 

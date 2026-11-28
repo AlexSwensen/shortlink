@@ -24,7 +24,9 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 1 : 0,
+  // The suites are serial and each starts from a fresh database, so a retry would re-run them
+  // against a database that already has the admin account.
+  retries: 0,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : [["list"]],
   use: { trace: "retain-on-failure", screenshot: "only-on-failure" },
   projects: [

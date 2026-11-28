@@ -44,7 +44,7 @@ test.describe("API end to end", () => {
   ) => playwright.request.newContext({ baseURL, extraHTTPHeaders: headers });
 
   const stats = async (id: string) =>
-    (await data(await query(admin, "links.stats", { id, days: 7, tzOffsetMinutes: 0 }))) as {
+    (await data(await query(admin, "links.stats", { id, days: 7, timeZone: "UTC" }))) as {
       clicks: number;
       uniqueVisitors: number;
       newVisitorClicks: number;
