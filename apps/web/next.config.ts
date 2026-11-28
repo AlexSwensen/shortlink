@@ -8,6 +8,7 @@ const nextConfig: NextConfig = {
   typedRoutes: true,
   reactCompiler: true,
   output: "standalone",
+  serverExternalPackages: ["geoip-lite"],
 };
 
 export default withVarlock(nextConfig);

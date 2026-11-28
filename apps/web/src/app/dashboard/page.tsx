@@ -1,7 +1,8 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { auth } from "../../services";
+import { auth } from "@/services";
+
 import Dashboard from "./dashboard";
 
 export default async function DashboardPage() {
@@ -13,11 +14,5 @@ export default async function DashboardPage() {
     redirect("/login");
   }
 
-  return (
-    <div>
-      <h1>Dashboard</h1>
-      <p>Welcome {session.user.name}</p>
-      <Dashboard session={session} />
-    </div>
-  );
+  return <Dashboard />;
 }

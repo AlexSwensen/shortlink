@@ -1,0 +1,17 @@
+<CommunityApplications>
+  <Profile>
+    Shortlink is a self-hosted URL shortener with an admin dashboard, QR code generation, and scan analytics. It runs as a lightweight Docker container with a SQLite database.
+
+    Features include custom or auto-generated slugs, enabling and disabling links, downloadable QR codes (PNG and SVG), and per-link analytics covering scan times, device type, new versus returning visitors, and country, region and city. The first account created becomes the admin and all further sign-ups are disabled.
+
+    For installation instructions, configuration, documentation, and support, visit the GitHub repository.
+  </Profile>
+  <Icon>https://raw.githubusercontent.com/AlexSwensen/shortlink/main/apps/web/public/icon-512.png</Icon>
+  <WebPage>https://github.com/AlexSwensen/shortlink</WebPage>
+  <!-- Optional support links -->
+  <!-- <Forum>https://forums.unraid.net/topic/YOUR_SUPPORT_TOPIC</Forum> -->
+  <!-- <Discord>https://discord.gg/YOUR_INVITE_CODE</Discord> -->
+  <!-- Optional profile extras -->
+  <!-- <DonateLink>https://github.com/sponsors/YOUR_GITHUB_USERNAME</DonateLink> -->
+  <!-- <DonateText>Support this project</DonateText> -->
+</CommunityApplications>

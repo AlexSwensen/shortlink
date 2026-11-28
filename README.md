@@ -93,7 +93,15 @@ Run standalone Node/Bun tools that use Varlock from the owning app directory so 
 
 Environment variables are read from each app's `.env` file (baked into web builds for public variables) and overridden in `docker-compose.yml` for container networking.
 
-Docker Compose uses the local `./.data/local.db` file. Run `pnpm run db:push` before starting the stack.
+Docker Compose uses the local `./.data/local.db` file. The container applies the committed database migrations on startup, so start with an empty `.data` folder (a database created with `db:push` has no migration history).
+
+### Unraid
+
+Add `templates/shortlink.xml` as a container template (or install from Community Applications once listed). Set **Public URL** to the address you open the app at. The first account you create is the admin; further sign-ups are disabled. Data lives in `/mnt/user/appdata/shortlink`.
+
+### Releases
+
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/). On every push to `main`, CI runs semantic-release, which updates `CHANGELOG.md` and drafts a GitHub release. Publishing the draft builds and pushes `ghcr.io/alexswensen/shortlink` with the version tags. The release job needs a `RELEASE_DEPLOY_KEY` repository secret (a deploy key with write access).
 
 For more details, see the guide on [Deploying with Docker Compose](https://www.better-t-stack.dev/docs/guides/docker).
 
