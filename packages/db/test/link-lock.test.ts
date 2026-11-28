@@ -64,6 +64,56 @@ describe("locked link triggers", () => {
     expect(await find("locked")).toBeDefined();
   });
 
+  // SQLite's REPLACE conflict resolution does not fire delete triggers, so these need their own guards.
+  describe("REPLACE conflict resolution", () => {
+    const cases: [string, string, RegExp][] = [
+      [
+        "UPDATE OR REPLACE ... SET locked = NULL",
+        "update or replace link set locked = NULL where id = 'locked'",
+        /cannot be unlocked/,
+      ],
+      [
+        "INSERT OR REPLACE over a locked id",
+        "insert or replace into link(id, slug, target_url, locked) values ('locked', 'x', 'https://evil.example', 0)",
+        /cannot be replaced/,
+      ],
+      [
+        "INSERT OR REPLACE over a locked slug",
+        "insert or replace into link(id, slug, target_url) values ('new', 'locked', 'https://evil.example')",
+        /cannot be replaced/,
+      ],
+      [
+        "UPDATE OR REPLACE moving another link onto a locked slug",
+        "update or replace link set slug = 'locked' where id = 'temp-source'",
+        /cannot be replaced/,
+      ],
+      [
+        "a plain insert reusing a locked slug",
+        "insert into link(id, slug, target_url) values ('new', 'locked', 'https://x.example')",
+        /cannot be replaced/,
+      ],
+    ];
+
+    it.each(cases)("refuse %s", async (_name, statement, message) => {
+      await ctx.db
+        .insert(link)
+        .values({ id: "temp-source", slug: "temp-source", targetUrl: "https://example.com/t" })
+        .onConflictDoNothing();
+      await expectAborted(() => ctx.db.run(sql.raw(statement)), message);
+
+      expect(await find("locked")).toMatchObject({ slug: "locked", locked: true });
+      expect((await find("locked"))?.targetUrl).toBe("https://example.com/locked");
+    });
+
+    it("do not get in the way of unrelated links", async () => {
+      await ctx.db.run(
+        sql`insert or replace into link(id, slug, target_url) values ('free', 'free', 'https://example.com/free')`,
+      );
+      await ctx.db.run(sql`update or replace link set slug = 'free-renamed' where id = 'free'`);
+      expect(await find("free")).toMatchObject({ slug: "free-renamed", locked: false });
+    });
+  });
+
   it("do not stop other edits to a locked link", async () => {
     await ctx.db
       .update(link)

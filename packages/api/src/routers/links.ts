@@ -1,6 +1,6 @@
 import { link, click } from "@shortlink/db/schema/links";
 import { TRPCError } from "@trpc/server";
-import { count, countDistinct, desc, eq } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { protectedProcedure, router } from "../index";
@@ -16,7 +16,10 @@ function causedBy(error: unknown, text: string) {
   return false;
 }
 
-const isSlugConflict = (error: unknown) => causedBy(error, "UNIQUE constraint failed: link.slug");
+// A slug that is taken, including by a locked link (whose database trigger reports it differently).
+const isSlugConflict = (error: unknown) =>
+  causedBy(error, "UNIQUE constraint failed: link.slug") ||
+  causedBy(error, "Locked links cannot be replaced");
 
 function conflict() {
   return new TRPCError({ code: "CONFLICT", message: "That slug is already in use" });
@@ -135,23 +138,21 @@ export const linksRouter = router({
   delete: protectedProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const forbidden = new TRPCError({
-        code: "FORBIDDEN",
-        message: "Locked links can't be deleted",
-      });
-      const [existing] = await ctx.db
-        .select({ locked: link.locked })
+      // The unlocked check is part of the DELETE itself, so a lock that lands at any moment can't
+      // be missed (and it holds on databases without the locking triggers).
+      const deleted = await ctx.db
+        .delete(link)
+        .where(and(eq(link.id, input.id), eq(link.locked, false)))
+        .returning({ id: link.id });
+      if (deleted.length > 0) return;
+
+      const [remaining] = await ctx.db
+        .select({ id: link.id })
         .from(link)
         .where(eq(link.id, input.id))
         .limit(1);
-      if (existing?.locked) throw forbidden;
-
-      try {
-        await ctx.db.delete(link).where(eq(link.id, input.id));
-      } catch (error) {
-        // The link was locked after the check above; the database trigger stopped the delete.
-        if (causedBy(error, "Locked links cannot be deleted")) throw forbidden;
-        throw error;
+      if (remaining) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Locked links can't be deleted" });
       }
     }),
 

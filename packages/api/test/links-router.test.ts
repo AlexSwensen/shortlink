@@ -1,6 +1,6 @@
 import type { Session } from "@shortlink/auth";
 import { click, link } from "@shortlink/db/schema/links";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { createTestDb } from "@shortlink/db/testing";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -275,27 +275,63 @@ describe("locking", () => {
       }),
     ).toMatchObject({ targetUrl: "https://example.com/new", enabled: false, locked: true });
   });
+});
 
-  it("turns a delete that races with a lock into a forbidden error", async () => {
-    const created = await make("racy");
-    // The caller sees the link as unlocked, but it is locked before the delete reaches the database.
-    const realSelect = ctx.db.select.bind(ctx.db);
-    let first = true;
-    const spy = vi.spyOn(ctx.db, "select").mockImplementation(((...args: unknown[]) => {
-      if (first) {
-        first = false;
-        return {
-          from: () => ({ where: () => ({ limit: async () => [{ locked: false }] }) }),
-        } as never;
-      }
-      return (realSelect as (...a: unknown[]) => unknown)(...args) as never;
-    }) as never);
+describe("locking without database triggers", () => {
+  // Databases created with `db:push` have no triggers, so the API has to hold the line itself.
+  let bare: Awaited<ReturnType<typeof createTestDb>>;
+  const asAdminOnBare = () => appRouter.createCaller({ db: bare.db, session });
 
-    await ctx.db.update(link).set({ locked: true }).where(eq(link.id, created.id));
-    await expect(asAdmin().links.delete({ id: created.id })).rejects.toMatchObject({
+  beforeAll(async () => {
+    bare = await createTestDb();
+    await bare.db.run(sql`drop trigger link_locked_no_delete`);
+    await bare.db.run(sql`drop trigger link_locked_no_unlock`);
+  });
+
+  afterAll(() => bare.cleanup());
+
+  it("never deletes a locked link, even though nothing in the database stops it", async () => {
+    const created = (await asAdminOnBare().links.create({
+      url: "https://example.com/bare",
+      slug: "bare",
+    }))!;
+    await asAdminOnBare().links.lock({ id: created.id });
+
+    await expect(asAdminOnBare().links.delete({ id: created.id })).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
-    spy.mockRestore();
+    expect((await asAdminOnBare().links.get({ id: created.id })).locked).toBe(true);
+  });
+
+  it("still deletes unlocked links and ignores unknown ids", async () => {
+    const created = (await asAdminOnBare().links.create({
+      url: "https://example.com/gone",
+      slug: "gone",
+    }))!;
+    await asAdminOnBare().links.delete({ id: created.id });
+    await expect(asAdminOnBare().links.get({ id: created.id })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await expect(asAdminOnBare().links.delete({ id: "missing" })).resolves.toBeUndefined();
+  });
+
+  it("never loses a link that is locked while it is being deleted", async () => {
+    for (let i = 0; i < 25; i++) {
+      const created = (await asAdminOnBare().links.create({
+        url: "https://example.com/race",
+        slug: `race-${i}`,
+      }))!;
+      const [locking] = await Promise.allSettled([
+        asAdminOnBare().links.lock({ id: created.id }),
+        asAdminOnBare().links.delete({ id: created.id }),
+      ]);
+      const survivors = await bare.db.select().from(link).where(eq(link.id, created.id));
+      // If the lock succeeded, the link must still exist and still be locked.
+      if (locking.status === "fulfilled") {
+        expect(survivors).toHaveLength(1);
+        expect(survivors[0]?.locked).toBe(true);
+      }
+    }
   });
 });
 
