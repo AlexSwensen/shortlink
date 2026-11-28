@@ -1,3 +1,13 @@
+## [1.1.0](https://github.com/AlexSwensen/shortlink/compare/v1.0.0...v1.1.0) (2026-11-28)
+
+### Features
+
+* add permanent link locking ([79755af](https://github.com/AlexSwensen/shortlink/commit/79755afeb1eb54a5b4869b434f58c5c17985f214))
+
+### Bug Fixes
+
+* close lock bypasses via null and replace conflict resolution, make delete atomic ([3e0443d](https://github.com/AlexSwensen/shortlink/commit/3e0443dca71be1c54b479611b150ef918e0db323))
+
 ## 1.0.0 (2026-11-28)
 
 ### Features
