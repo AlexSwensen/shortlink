@@ -203,7 +203,8 @@ function AnalyticsSection({
           aria-label="Choose a link"
           className="h-8 border bg-background px-2 text-xs"
           value={selectedId ?? ""}
-          onChange={(e) => onSelect(e.target.value || null)}
+          // Look the id up by position instead of trusting the DOM value (index 0 is the overview).
+          onChange={(e) => onSelect(links.data?.[e.target.selectedIndex - 1]?.id ?? null)}
         >
           <option value="">All links (overview)</option>
           {links.data?.map((l) => (
