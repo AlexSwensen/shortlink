@@ -108,11 +108,54 @@ Docker Compose uses the local `./.data/local.db` file. The container applies the
 
 ### Unraid
 
-Add `templates/shortlink.xml` as a container template (or install from Community Applications once listed). Set **Public URL** to the address you open the app at. The first account you create is the admin; further sign-ups are disabled. Data lives in `/mnt/user/appdata/shortlink`.
+Shortlink ships an Unraid container template, so you can install it from the Docker tab without writing any config by hand. The image is published to `ghcr.io/alexswensen/shortlink` when a release is published.
+
+**Install**
+
+1. Open the Unraid web terminal (or SSH in) and download the template:
+
+   ```bash
+   wget -O /boot/config/plugins/dockerMan/templates-user/shortlink.xml \
+     https://raw.githubusercontent.com/AlexSwensen/shortlink/main/templates/shortlink.xml
+   ```
+
+   If Shortlink is listed in Community Applications, you can skip this and install it from the **Apps** tab instead.
+
+2. Go to the **Docker** tab, click **Add Container**, and choose **shortlink** from the **Template** dropdown.
+3. Review the settings:
+
+   | Setting         | What to enter                                                                                                                                                                      |
+   | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | **Web UI port** | Host port for the app (default `3001`).                                                                                                                                            |
+   | **Data**        | Folder for the SQLite database and generated secret (default `/mnt/user/appdata/shortlink`). Back this folder up.                                                                  |
+   | **Public URL**  | The exact address you open the app at, including `http://` or `https://` and the port, e.g. `http://192.168.1.10:3001` or `https://link.example.com`. Sign-in fails if it differs. |
+   | **Auth secret** | Optional (advanced). Leave empty and a secret is generated and saved in the data folder on first start.                                                                            |
+   | **PUID / PGID** | Owner of the data folder (advanced). The defaults `99` / `100` are Unraid's `nobody:users`.                                                                                        |
+
+4. Click **Apply**. Unraid pulls the image and starts the container; the database is created automatically.
+5. Click the container's icon and choose **WebUI**, then open **Sign In** and create your account. **The first account becomes the admin and every later sign-up is disabled.**
+
+**Reverse proxy and HTTPS**
+
+Put a reverse proxy (Nginx Proxy Manager, SWAG, Traefik, Cloudflare Tunnel, ...) in front of the container to serve it over HTTPS on your own domain. Then set **Public URL** to the HTTPS address (e.g. `https://link.example.com`) and edit the container to apply it. Have the proxy forward the visitor's IP in the `X-Forwarded-For` header (and `X-Forwarded-Proto`); without it, scans are still counted but have no country, region or city.
+
+**Updating**
+
+On the **Docker** tab, click **Check for Updates** and then **apply update** next to Shortlink (or **Force update** from the container's menu). Database migrations run automatically when the new container starts, and your data folder is kept.
+
+**Troubleshooting**
+
+- _Can't sign in_: **Public URL** must match the address in your browser exactly (scheme, host and port). Edit the container and correct it.
+- _Container can't write to the data folder_: check **PUID**/**PGID**; on Unraid they should normally stay `99`/`100`.
+- _Image can't be pulled_: the `ghcr.io/alexswensen/shortlink` package must be public (see Releases below).
+
+### Short link and QR code addresses
+
+Short links and QR codes use the address of the page you're viewing the dashboard from (the browser's current origin). If you open the dashboard at `https://link.example.com`, links and QR codes are generated as `https://link.example.com/<slug>`; if you open it at `http://192.168.1.10:3001`, they use that address instead. So manage your links through the same public address you want printed in QR codes. **Public URL** (`BETTER_AUTH_URL`) is only used for sign-in and doesn't change the generated links.
 
 ### Releases
 
-Commits follow [Conventional Commits](https://www.conventionalcommits.org/). On every push to `main`, CI runs semantic-release, which updates `CHANGELOG.md` and drafts a GitHub release. Publishing the draft builds and pushes `ghcr.io/alexswensen/shortlink` with the version tags. The release job needs a `RELEASE_DEPLOY_KEY` repository secret (a deploy key with write access).
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/). On every push to `main`, CI runs semantic-release, which updates `CHANGELOG.md` and drafts a GitHub release. Publishing the draft builds and pushes `ghcr.io/alexswensen/shortlink` with the version tags. The release job needs a `RELEASE_DEPLOY_KEY` repository secret (a deploy key with write access). After the first image is published, open the package's settings on GitHub and set its visibility to **public** so Unraid can pull it without credentials.
 
 For more details, see the guide on [Deploying with Docker Compose](https://www.better-t-stack.dev/docs/guides/docker).
 
