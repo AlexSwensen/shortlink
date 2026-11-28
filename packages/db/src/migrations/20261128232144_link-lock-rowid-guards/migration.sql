@@ -7,14 +7,17 @@ DROP TRIGGER `link_locked_no_replace_insert`;
 --> statement-breakpoint
 DROP TRIGGER `link_locked_no_replace_update`;
 --> statement-breakpoint
--- NEW.rowid is -1 in a BEFORE INSERT trigger when the rowid is not given explicitly, so only an
--- explicit rowid can match here.
+-- In a BEFORE INSERT trigger NEW.rowid is -1 when no rowid was given, which is indistinguishable
+-- from an explicit -1. To keep that ambiguity harmless, a locked row is never allowed to have
+-- rowid -1 (enforced below), so an auto-assigned insert can never match a locked row. Move any
+-- row that already sits at -1 out of the way first.
+UPDATE `link` SET `rowid` = (SELECT max(`rowid`) FROM `link`) + 1 WHERE `rowid` = -1;
+--> statement-breakpoint
 CREATE TRIGGER `link_locked_no_replace_insert`
 BEFORE INSERT ON `link`
 WHEN EXISTS (
 	SELECT 1 FROM `link`
-	WHERE `locked` = 1
-		AND (`id` = NEW.`id` OR `slug` = NEW.`slug` OR (`rowid` = NEW.`rowid` AND NEW.`rowid` <> -1))
+	WHERE `locked` = 1 AND (`id` = NEW.`id` OR `slug` = NEW.`slug` OR `rowid` = NEW.`rowid`)
 )
 BEGIN
 	SELECT RAISE(ABORT, 'Locked links cannot be replaced');
@@ -32,4 +35,20 @@ WHEN EXISTS (
 )
 BEGIN
 	SELECT RAISE(ABORT, 'Locked links cannot be replaced');
+END;
+--> statement-breakpoint
+-- AFTER triggers, where NEW.rowid is the real rowid, so ordinary inserts (which are assigned a
+-- positive rowid) are unaffected.
+CREATE TRIGGER `link_locked_rowid_reserved_insert`
+AFTER INSERT ON `link`
+WHEN NEW.`locked` = 1 AND NEW.`rowid` = -1
+BEGIN
+	SELECT RAISE(ABORT, 'Locked links cannot use rowid -1');
+END;
+--> statement-breakpoint
+CREATE TRIGGER `link_locked_rowid_reserved_update`
+AFTER UPDATE ON `link`
+WHEN NEW.`locked` = 1 AND NEW.`rowid` = -1
+BEGIN
+	SELECT RAISE(ABORT, 'Locked links cannot use rowid -1');
 END;
