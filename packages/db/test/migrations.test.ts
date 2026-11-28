@@ -125,4 +125,42 @@ describe("upgrading a database from release 1.1.0", () => {
       (await raw2.execute("select count(*) n from link where id = 'L' and locked = 1")).rows[0]?.n,
     ).toBe(1);
   });
+
+  // The repair must pick an unused rowid without overflowing, even with rows at the extremes.
+  const MAX_ROWID = "9223372036854775807";
+  it.each([
+    ["rowid 0 is free", [], 0],
+    ["rowid 0 is taken", [0], 1],
+    ["rowids 0 and 1 are taken", [0, 1], 2],
+  ])(
+    "repairs a locked link at rowid -1 when %s, even if another row holds the largest rowid",
+    async (_name, taken, expected) => {
+      const file = path.join(dir, `edge-${taken.join("-") || "none"}.db`);
+      const url3 = `file:${file}`;
+      const raw3 = createClient({ url: url3 });
+      const handle = createDb({ DATABASE_URL: url3 });
+      await migrateDatabase(handle, path.join(dir, "released"));
+
+      await raw3.execute(
+        "insert into link(id,slug,target_url,locked) values ('L','locked','https://a.example',1)",
+      );
+      // Moved first, so the rowids 0, 1, ... used below are really free.
+      await raw3.execute("update link set rowid = -1 where id = 'L'");
+      await raw3.execute(
+        `insert into link(rowid,id,slug,target_url) values (${MAX_ROWID},'max','max','https://m.example')`,
+      );
+      for (const rowid of taken) {
+        await raw3.execute(
+          `insert into link(rowid,id,slug,target_url) values (${rowid},'t${rowid}','t${rowid}','https://t.example')`,
+        );
+      }
+
+      await migrateDatabase(handle, ALL);
+
+      expect(
+        Number((await raw3.execute("select rowid r from link where id = 'L'")).rows[0]?.r),
+      ).toBe(expected);
+      expect((await raw3.execute("select count(*) n from link")).rows[0]?.n).toBe(2 + taken.length);
+    },
+  );
 });

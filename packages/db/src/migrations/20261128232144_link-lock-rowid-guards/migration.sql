@@ -11,7 +11,16 @@ DROP TRIGGER `link_locked_no_replace_update`;
 -- from an explicit -1. To keep that ambiguity harmless, a locked row is never allowed to have
 -- rowid -1 (enforced below), so an auto-assigned insert can never match a locked row. Move any
 -- row that already sits at -1 out of the way first.
-UPDATE `link` SET `rowid` = (SELECT max(`rowid`) FROM `link`) + 1 WHERE `rowid` = -1;
+-- The new rowid is the smallest unused non-negative one (0, or the row after an existing one).
+-- It is not `max(rowid) + 1`, which overflows when a row already holds the largest rowid.
+UPDATE `link` SET `rowid` = (
+	SELECT min(`c`.`candidate`) FROM (
+		SELECT 0 AS `candidate`
+		UNION ALL
+		SELECT `rowid` + 1 FROM `link` WHERE `rowid` >= 0 AND `rowid` < 9223372036854775807
+	) AS `c`
+	WHERE NOT EXISTS (SELECT 1 FROM `link` AS `l` WHERE `l`.`rowid` = `c`.`candidate`)
+) WHERE `rowid` = -1;
 --> statement-breakpoint
 CREATE TRIGGER `link_locked_no_replace_insert`
 BEFORE INSERT ON `link`
