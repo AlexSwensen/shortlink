@@ -6,7 +6,7 @@ import { Input } from "@shortlink/ui/components/input";
 import { Label } from "@shortlink/ui/components/label";
 import { Skeleton } from "@shortlink/ui/components/skeleton";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, QrCode, Trash2 } from "lucide-react";
+import { BarChart3, Lock, QrCode, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -94,6 +94,12 @@ function LinksTable({
       onError: (error) => toast.error(error.message),
     }),
   );
+  const lock = useMutation(
+    trpc.links.lock.mutationOptions({
+      onSuccess: refresh,
+      onError: (error) => toast.error(error.message),
+    }),
+  );
   const remove = useMutation(
     trpc.links.delete.mutationOptions({
       onSuccess: (_data, { id }) => {
@@ -139,6 +145,16 @@ function LinksTable({
                   /{l.slug}
                 </button>
                 <CopyButton slug={l.slug} />
+                {l.locked ? (
+                  <span
+                    role="img"
+                    aria-label="Locked"
+                    title="Locked: this link can never be unlocked or deleted"
+                    className="ml-1 inline-flex align-middle text-muted-foreground"
+                  >
+                    <Lock className="size-3.5" />
+                  </span>
+                ) : null}
               </td>
               <td className="max-w-64 truncate py-2 pr-4" title={l.targetUrl}>
                 {l.title ? `${l.title} · ` : ""}
@@ -163,11 +179,32 @@ function LinksTable({
                 <Button size="xs" variant="outline" className="ml-1" onClick={() => onSelect(l.id)}>
                   <QrCode /> QR
                 </Button>
+                {l.locked ? null : (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Lock link"
+                    title="Lock this link permanently"
+                    disabled={lock.isPending}
+                    onClick={() => {
+                      if (
+                        confirm(
+                          `Lock /${l.slug}?\n\nA locked link can never be unlocked or deleted. This cannot be undone.`,
+                        )
+                      ) {
+                        lock.mutate({ id: l.id });
+                      }
+                    }}
+                  >
+                    <Lock />
+                  </Button>
+                )}
                 <Button
                   variant="ghost"
                   size="icon-sm"
                   aria-label="Delete link"
-                  disabled={remove.isPending}
+                  title={l.locked ? "Locked links can't be deleted" : undefined}
+                  disabled={remove.isPending || l.locked}
                   onClick={() => {
                     if (confirm(`Delete /${l.slug} and all of its scan data?`)) {
                       remove.mutate({ id: l.id });

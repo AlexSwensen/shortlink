@@ -33,6 +33,11 @@ export default function LinkAnalytics({ id }: { id: string }) {
           <p className="text-sm break-all text-muted-foreground">
             {shortUrl(link.data.slug)} → {link.data.targetUrl}
           </p>
+          {link.data.locked ? (
+            <p className="text-xs text-muted-foreground">
+              Locked: this link can never be unlocked or deleted.
+            </p>
+          ) : null}
           {!link.data.enabled ? (
             <p className="text-xs text-destructive">This link is disabled.</p>
           ) : null}

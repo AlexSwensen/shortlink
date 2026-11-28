@@ -80,6 +80,10 @@ Bun's automatic env loading is disabled in `bunfig.toml`; the framework integrat
 
 Run standalone Node/Bun tools that use Varlock from the owning app directory so they load that app's schema and env files. `env:generate` only generates TypeScript files; it does not initialize environment values in a subsequent command.
 
+## Locking links
+
+Use the lock button on a link in the dashboard to lock it. **Locking is permanent: a locked link can never be unlocked or deleted** (this is enforced by the database, not just the UI). It's meant for links you've printed or published, such as QR codes. A locked link can still be disabled or have its destination changed.
+
 ## Testing
 
 ```bash

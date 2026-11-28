@@ -1,5 +1,6 @@
 import type { Session } from "@shortlink/auth";
 import { click, link } from "@shortlink/db/schema/links";
+import { eq } from "drizzle-orm";
 import { createTestDb } from "@shortlink/db/testing";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -204,6 +205,97 @@ describe("links.list / get / update / delete", () => {
     });
     const leftovers = await ctx.db.select().from(click);
     expect(leftovers.filter((c) => c.linkId === created!.id)).toHaveLength(0);
+  });
+});
+
+describe("locking", () => {
+  const make = async (slug: string) =>
+    (await asAdmin().links.create({ url: "https://example.com/lock", slug }))!;
+
+  it("starts unlocked and can be locked", async () => {
+    const created = await make("lockable");
+    expect(created.locked).toBe(false);
+
+    expect(await asAdmin().links.lock({ id: created.id })).toMatchObject({ locked: true });
+    expect((await asAdmin().links.get({ id: created.id })).locked).toBe(true);
+    expect((await asAdmin().links.list()).find((l) => l.slug === "lockable")?.locked).toBe(true);
+  });
+
+  it("is idempotent", async () => {
+    const created = await make("twice");
+    await asAdmin().links.lock({ id: created.id });
+    expect(await asAdmin().links.lock({ id: created.id })).toMatchObject({ locked: true });
+  });
+
+  it("reports locking a missing link", async () => {
+    await expect(asAdmin().links.lock({ id: "missing" })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  });
+
+  it("refuses to delete a locked link and keeps its scans", async () => {
+    const created = await make("keeper");
+    await ctx.db.insert(click).values({
+      linkId: created.id,
+      visitorId: "v",
+      deviceType: "desktop",
+      isNewVisitor: true,
+    });
+    await asAdmin().links.lock({ id: created.id });
+
+    await expect(asAdmin().links.delete({ id: created.id })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      message: "Locked links can't be deleted",
+    });
+    expect((await asAdmin().links.get({ id: created.id })).slug).toBe("keeper");
+    const scans = await ctx.db.select().from(click);
+    expect(scans.filter((c) => c.linkId === created.id)).toHaveLength(1);
+  });
+
+  it("offers no way to unlock", async () => {
+    const created = await make("forever");
+    await asAdmin().links.lock({ id: created.id });
+
+    // `locked` is not an accepted update field, so it is ignored rather than applied.
+    const input = { id: created.id, locked: false, title: "Still locked" };
+    await asAdmin().links.update(
+      input as Parameters<ReturnType<typeof asAdmin>["links"]["update"]>[0],
+    );
+    expect((await asAdmin().links.get({ id: created.id })).locked).toBe(true);
+  });
+
+  it("still allows editing a locked link's other fields", async () => {
+    const created = await make("editable");
+    await asAdmin().links.lock({ id: created.id });
+    expect(
+      await asAdmin().links.update({
+        id: created.id,
+        url: "https://example.com/new",
+        enabled: false,
+      }),
+    ).toMatchObject({ targetUrl: "https://example.com/new", enabled: false, locked: true });
+  });
+
+  it("turns a delete that races with a lock into a forbidden error", async () => {
+    const created = await make("racy");
+    // The caller sees the link as unlocked, but it is locked before the delete reaches the database.
+    const realSelect = ctx.db.select.bind(ctx.db);
+    let first = true;
+    const spy = vi.spyOn(ctx.db, "select").mockImplementation(((...args: unknown[]) => {
+      if (first) {
+        first = false;
+        return {
+          from: () => ({ where: () => ({ limit: async () => [{ locked: false }] }) }),
+        } as never;
+      }
+      return (realSelect as (...a: unknown[]) => unknown)(...args) as never;
+    }) as never);
+
+    await ctx.db.update(link).set({ locked: true }).where(eq(link.id, created.id));
+    await expect(asAdmin().links.delete({ id: created.id })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    spy.mockRestore();
   });
 });
 
