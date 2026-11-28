@@ -1,0 +1,22 @@
+{
+  "name": "@shortlink/api",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@shortlink/auth": "workspace:*",
+    "@shortlink/db": "workspace:*",
+    "@trpc/client": "catalog:",
+    "@trpc/server": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@shortlink/config": "workspace:*",
+    "typescript": "catalog:"
+  }
+}

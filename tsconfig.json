@@ -1,0 +1,3 @@
+{
+  "extends": "@shortlink/config/tsconfig.base.json"
+}
