@@ -65,6 +65,15 @@ describe("recordClick", () => {
     expect(flags("bob")).toEqual([true]);
   });
 
+  it("flags only one of many simultaneous first scans as new", async () => {
+    await Promise.all(
+      Array.from({ length: 10 }, () => recordClick(ctx.db, base({ visitorId: "racer" }))),
+    );
+    const rows = (await ctx.db.select().from(click)).filter((r) => r.visitorId === "racer");
+    expect(rows).toHaveLength(10);
+    expect(rows.filter((r) => r.isNewVisitor)).toHaveLength(1);
+  });
+
   it("tracks new visitors per link", async () => {
     await recordClick(ctx.db, base({ linkId: "l2", visitorId: "alice" }));
     const rows = await ctx.db.select().from(click);

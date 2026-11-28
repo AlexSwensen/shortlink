@@ -63,6 +63,54 @@ describe("ScansChart", () => {
   });
 });
 
+describe("ScansChart keyboard access", () => {
+  const plot = () => screen.getByRole("group", { name: /Scans per day/ });
+
+  it("is focusable and announces the selected day politely", () => {
+    const { container } = render(<ScansChart data={days([0, 5, 2])} />);
+    expect(plot().getAttribute("tabindex")).toBe("0");
+    expect(container.querySelector("[aria-live=polite]")).not.toBeNull();
+  });
+
+  it("steps through days with the arrow keys", () => {
+    const { container } = render(<ScansChart data={days([0, 5, 2])} />);
+
+    fireEvent.keyDown(plot(), { key: "ArrowRight" });
+    expect(screen.getByText(/: 0 scans/)).toBeDefined();
+    fireEvent.keyDown(plot(), { key: "ArrowRight" });
+    expect(screen.getByText(/: 5 scans/)).toBeDefined();
+    fireEvent.keyDown(plot(), { key: "ArrowRight" });
+    fireEvent.keyDown(plot(), { key: "ArrowRight" }); // stays on the last day
+    expect(screen.getByText(/: 2 scans/)).toBeDefined();
+    fireEvent.keyDown(plot(), { key: "ArrowLeft" });
+    expect(screen.getByText(/: 5 scans/)).toBeDefined();
+  });
+
+  it("starts from the latest day with ArrowLeft and supports Home, End and Escape", () => {
+    const { container } = render(<ScansChart data={days([0, 5, 2])} />);
+
+    fireEvent.keyDown(plot(), { key: "ArrowLeft" });
+    expect(screen.getByText(/: 2 scans/)).toBeDefined();
+    fireEvent.keyDown(plot(), { key: "Home" });
+    expect(screen.getByText(/: 0 scans/)).toBeDefined();
+    fireEvent.keyDown(plot(), { key: "End" });
+    expect(screen.getByText(/: 2 scans/)).toBeDefined();
+    fireEvent.keyDown(plot(), { key: "Escape" });
+    expect(screen.getByText("7 scans in this period")).toBeDefined();
+  });
+
+  it("ignores other keys and resets when focus leaves", () => {
+    const { container } = render(<ScansChart data={days([0, 5, 2])} />);
+
+    fireEvent.keyDown(plot(), { key: "a" });
+    expect(screen.getByText("7 scans in this period")).toBeDefined();
+
+    fireEvent.keyDown(plot(), { key: "End" });
+    fireEvent.blur(plot());
+    expect(screen.getByText("7 scans in this period")).toBeDefined();
+  });
+});
+
 describe("BarList", () => {
   it("renders a row per item with its count and share of the total", () => {
     render(

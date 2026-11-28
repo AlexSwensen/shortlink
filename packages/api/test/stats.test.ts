@@ -7,6 +7,7 @@ import { getStats } from "../src/stats";
 const DAY = 24 * 60 * 60 * 1000;
 let ctx: Awaited<ReturnType<typeof createTestDb>>;
 const now = Date.now();
+const startOfToday = Math.floor(now / DAY) * DAY;
 
 type Seed = Partial<typeof click.$inferInsert> & { linkId: string; visitorId: string; ago: number };
 
@@ -15,7 +16,8 @@ function seed({ ago, ...row }: Seed): typeof click.$inferInsert {
     deviceType: "desktop",
     isNewVisitor: true,
     ...row,
-    clickedAt: new Date(now - ago),
+    // Seeds under a day old stay within today (UTC) even when the tests run just after midnight.
+    clickedAt: new Date(ago < DAY ? Math.max(now - ago, startOfToday) : now - ago),
   };
 }
 
@@ -79,6 +81,49 @@ describe("getStats", () => {
     expect((await stats({ linkId: "a", days: 7 })).clicks).toBe(4);
     expect((await stats({ linkId: "a", days: 90 })).clicks).toBe(5);
     expect((await stats({ linkId: "a", days: 1 })).clicks).toBe(2);
+  });
+
+  it("covers exactly the calendar days the chart lists", async () => {
+    const edgeLink = "edge";
+    await ctx.db
+      .insert(link)
+      .values({ id: edgeLink, slug: edgeLink, targetUrl: "https://example.com/edge" });
+    const windowStart = startOfToday - 2 * DAY; // days: 3 -> two days back, from local midnight
+    await ctx.db.insert(click).values([
+      {
+        ...seed({ linkId: edgeLink, visitorId: "in", ago: 0 }),
+        clickedAt: new Date(windowStart + 1000),
+      },
+      {
+        ...seed({ linkId: edgeLink, visitorId: "out", ago: 0 }),
+        clickedAt: new Date(windowStart - 1000),
+      },
+    ]);
+
+    const s = await stats({ linkId: edgeLink, days: 3 });
+    expect(s.clicks).toBe(1);
+    expect(s.byDay.reduce((sum, d) => sum + d.clicks, 0)).toBe(s.clicks);
+  });
+
+  it("aligns the window to the viewer's local midnight", async () => {
+    const offsetMinutes = 360; // UTC-6
+    await ctx.db.insert(link).values({ id: "tz", slug: "tz", targetUrl: "https://example.com/tz" });
+    const localMidnightUtc = startOfToday + offsetMinutes * 60_000;
+    const localStart = localMidnightUtc > now ? localMidnightUtc - DAY : localMidnightUtc;
+    await ctx.db.insert(click).values([
+      {
+        ...seed({ linkId: "tz", visitorId: "in", ago: 0 }),
+        clickedAt: new Date(localStart + 1000),
+      },
+      {
+        ...seed({ linkId: "tz", visitorId: "out", ago: 0 }),
+        clickedAt: new Date(localStart - 1000),
+      },
+    ]);
+
+    const s = await stats({ linkId: "tz", days: 1, tzOffsetMinutes: offsetMinutes });
+    expect(s.clicks).toBe(1);
+    expect(s.byDay.reduce((sum, d) => sum + d.clicks, 0)).toBe(1);
   });
 
   it("groups by device type", async () => {

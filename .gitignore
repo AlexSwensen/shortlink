@@ -12,6 +12,8 @@ build
 apps/web/src/routeTree.gen.ts
 local.db
 local.db-*
+# Generated session-signing secret, stored next to the database wherever it lives
+auth-secret
 
 # Environment variables
 .env

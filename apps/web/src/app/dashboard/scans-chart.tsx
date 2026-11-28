@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 
 type Point = { day: string; clicks: number };
 
@@ -36,9 +36,36 @@ export default function ScansChart({ data }: { data: Point[] }) {
   const active = hovered === null ? null : data[hovered];
   const showValues = data.length <= 14;
 
+  // Keyboard equivalent of hovering: arrow keys step through the days.
+  function onKeyDown(event: KeyboardEvent) {
+    const last = data.length - 1;
+    let next: number | null;
+    switch (event.key) {
+      case "ArrowRight":
+        next = hovered === null ? 0 : Math.min(hovered + 1, last);
+        break;
+      case "ArrowLeft":
+        next = hovered === null ? last : Math.max(hovered - 1, 0);
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = last;
+        break;
+      case "Escape":
+        next = null;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    setHovered(next);
+  }
+
   return (
     <div className="space-y-2">
-      <div className="h-4 text-xs text-muted-foreground">
+      <div className="h-4 text-xs text-muted-foreground" aria-live="polite">
         {active ? (
           <>
             <span className="font-medium text-foreground">{formatDay(active.day, true)}</span>
@@ -64,7 +91,15 @@ export default function ScansChart({ data }: { data: Point[] }) {
         </div>
 
         <div className="min-w-0 flex-1">
-          <div className="relative h-36" onMouseLeave={() => setHovered(null)}>
+          <div
+            className="relative h-36 outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            tabIndex={0}
+            role="group"
+            aria-label="Scans per day. Use the left and right arrow keys to read each day."
+            onMouseLeave={() => setHovered(null)}
+            onKeyDown={onKeyDown}
+            onBlur={() => setHovered(null)}
+          >
             {ticks.map((tick) => (
               <div
                 key={tick}

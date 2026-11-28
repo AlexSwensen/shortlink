@@ -1,5 +1,5 @@
 import { click, link, type DeviceType } from "@shortlink/db/schema/links";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type { Database } from "@shortlink/db";
 
@@ -25,11 +25,11 @@ export type ClickInput = {
 };
 
 export async function recordClick(db: Database, input: ClickInput) {
-  const [previous] = await db
-    .select({ id: click.id })
-    .from(click)
-    .where(and(eq(click.linkId, input.linkId), eq(click.visitorId, input.visitorId)))
-    .limit(1);
+  // One statement, so concurrent scans by the same visitor cannot both be recorded as their first.
+  const isNewVisitor = sql<boolean>`not exists (
+    select 1 from ${click}
+    where ${click.linkId} = ${input.linkId} and ${click.visitorId} = ${input.visitorId}
+  )`;
 
-  await db.insert(click).values({ ...input, isNewVisitor: !previous });
+  await db.insert(click).values({ ...input, isNewVisitor });
 }

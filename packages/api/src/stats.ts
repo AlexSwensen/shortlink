@@ -15,7 +15,11 @@ export type StatsInput = {
 
 export async function getStats(db: Database, input: StatsInput) {
   const now = Date.now();
-  const since = new Date(now - input.days * DAY_MS);
+  const offsetMs = input.tzOffsetMinutes * 60_000;
+  // Start of the viewer's local day `days - 1` days ago, so the totals cover exactly the calendar
+  // days that `byDay` lists.
+  const localToday = Math.floor((now - offsetMs) / DAY_MS) * DAY_MS;
+  const since = new Date(localToday - (input.days - 1) * DAY_MS + offsetMs);
   const where = and(
     gte(click.clickedAt, since),
     input.linkId ? eq(click.linkId, input.linkId) : undefined,

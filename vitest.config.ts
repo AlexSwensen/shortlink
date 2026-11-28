@@ -17,7 +17,7 @@ export default defineConfig({
         "packages/auth/src/**",
         "apps/web/src/lib/**",
         "apps/web/src/app/[[]slug]/**",
-        "apps/web/src/app/dashboard/{scans-chart,bar-list,geo-format}.*",
+        "apps/web/src/app/dashboard/{scans-chart,bar-list,geo-format,copy-button}.*",
       ],
       exclude: ["**/*.d.ts", "apps/web/src/lib/auth-client.ts"],
       reporter: ["text", "lcov", "json-summary"],
