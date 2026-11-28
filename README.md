@@ -80,6 +80,17 @@ Bun's automatic env loading is disabled in `bunfig.toml`; the framework integrat
 
 Run standalone Node/Bun tools that use Varlock from the owning app directory so they load that app's schema and env files. `env:generate` only generates TypeScript files; it does not initialize environment values in a subsequent command.
 
+## Testing
+
+```bash
+pnpm run test            # unit and integration tests (vitest)
+pnpm run test:coverage   # same, with coverage thresholds
+pnpm --filter web exec playwright install chromium   # once
+pnpm run test:e2e        # production build + Playwright API and browser tests
+```
+
+The Playwright suites start their own production servers on ports 3100 and 3101 with fresh databases in `.data/e2e-*`, so they don't touch your dev database.
+
 ## Deployment
 
 ### Docker Compose

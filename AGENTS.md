@@ -52,23 +52,31 @@ pnpm run db:push          # push schema to SQLite (dev; creates the DB file). Tu
 pnpm run db:generate      # generate migration SQL
 pnpm run db:migrate       # apply migrations
 pnpm run db:studio        # Drizzle Studio
+pnpm run test            # vitest unit/integration tests (test:coverage adds coverage thresholds)
+pnpm run test:e2e        # builds, then runs Playwright (API + browser projects); needs `pnpm --filter web exec playwright install chromium` once
 pnpm run format          # prettier --write . (CI runs format:check)
 pnpm run docker:up        # build + start the compose stack (docker:build/logs/down also exist)
 ```
 
-There is no test runner or linter. Validate with `pnpm run format:check`, `pnpm run check-types`, and `pnpm run build` for Next.js-affecting changes (CI runs the same).
+There is no linter. Validate with `pnpm run format:check`, `pnpm run check-types`, `pnpm run test`, and for UI/route changes `pnpm run test:e2e` (CI runs all of these).
 
 ## Local setup notes
 
 - Create `apps/web/.env` with `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL=http://localhost:3001`, and `DATABASE_URL` (a libSQL URL such as `file:<path>/local.db`; the compose stack uses `./.data/local.db`), then run `pnpm run db:push`.
-- Docker: `docker-compose.yml` bind-mounts `./.data` to `/data` and overrides `DATABASE_URL=file:/data/local.db`. `apps/web/Dockerfile` is a multi-stage Node image; the runner resolves env at boot via `varlock/auto-load`, so `node_modules` and `.env.schema` are copied in. The image applies the committed migrations on startup (`apps/web/src/instrumentation.ts`, production only) and its entrypoint (`apps/web/docker-entrypoint.sh`, same as sheafly's) fixes `/data` ownership and drops to `PUID`/`PGID` with `su-exec`. The image is `node:26-alpine` in both stages so native binaries (libsql) match. A DB created with `db:push` has no migration history, so point Docker at a fresh `.data` folder.
+- Docker: `docker-compose.yml` bind-mounts `./.data` to `/data` and overrides `DATABASE_URL=file:/data/local.db`. `apps/web/Dockerfile` is a multi-stage Node image; the runner resolves env at boot via `varlock/auto-load`, so `node_modules` and `.env.schema` are copied in. The image applies the committed migrations on startup (`apps/web/src/instrumentation.ts` → `instrumentation.node.ts`, production only) and its entrypoint (`apps/web/docker-entrypoint.sh`, same as sheafly's) fixes `/data` ownership and drops to `PUID`/`PGID` with `su-exec`. The image is `node:26-alpine` in both stages so native binaries (libsql) match. A DB created with `db:push` has no migration history, so point Docker at a fresh `.data` folder.
 - Run standalone Node/Bun scripts that use Varlock from the owning app directory so its schema and env files load.
+
+## Testing
+
+- **Unit/integration (vitest, root `vitest.config.ts`):** tests live in `packages/*/test/` and `apps/web/test/` (`*.test.ts[x]`). Database tests use `createTestDb()` from `@shortlink/db/testing` (a temp SQLite file with the real migrations applied). Component tests opt into jsdom with `// @vitest-environment jsdom`. Coverage only counts logic that unit tests target (api, auth, `apps/web/src/lib`, the `[slug]` route, chart helpers) with thresholds; pages and interactive components are covered by Playwright.
+- **E2E (Playwright, `apps/web/playwright.config.ts`):** runs against a production build (`next start`) on two isolated servers with fresh databases (`.data/e2e-api` on :3100, `.data/e2e-ui` on :3101). `e2e/api/` is HTTP-level (auth lock, redirects, analytics, geo via `X-Forwarded-For`); `e2e/ui/` drives the dashboard in Chromium (sign-up, links, analytics, QR download). Both suites are serial and depend on the first sign-up becoming the admin. A local `apps/web/.env` with `BETTER_AUTH_SECRET` makes the auth-secret test skip.
+- When adding UI that e2e selects on, keep accessible names stable (button/label text, `aria-label`).
 
 ## Schema changes, CI and releases
 
 - **Migrations:** after editing `packages/db/src/schema/links.ts` (or regenerating `auth.ts`), run `pnpm exec drizzle-kit generate` in `packages/db` and commit `src/migrations/`. CI fails if the schema and migrations drift. Dev databases can still use `db:push`.
 - **Commits:** Conventional Commits, enforced by commitlint (husky `commit-msg` hook and a PR check). `feat` = minor, `fix`/`perf` = patch, `!` or a `BREAKING CHANGE` footer = major.
-- **CI** (`.github/workflows/ci.yml`): commitlint (PRs), `format:check` + `check-types` + migration drift check, `pnpm run build` + Docker image build (not pushed), then on `main` semantic-release creates a **draft** GitHub release, updates `CHANGELOG.md`, and stamps the version into `package.json` and `apps/web/package.json` via `scripts/set-version.mjs`. Needs the `RELEASE_DEPLOY_KEY` repository secret.
+- **CI** (`.github/workflows/ci.yml`): commitlint (PRs), `format:check` + `check-types` + migration drift check, unit tests with coverage, Playwright e2e (report uploaded as an artifact), `pnpm run build` + Docker image build (not pushed), then on `main` semantic-release creates a **draft** GitHub release, updates `CHANGELOG.md`, and stamps the version into `package.json` and `apps/web/package.json` via `scripts/set-version.mjs`. Needs the `RELEASE_DEPLOY_KEY` repository secret.
 - **Publish** (`.github/workflows/publish.yml`): publishing the draft release builds the multi-arch image and pushes `ghcr.io/alexswensen/shortlink` (version, major.minor, major, latest). No Docker Hub.
 - **Unraid:** `templates/shortlink.xml` (container template) and `ca_profile.xml` (Community Applications profile); the icon is `apps/web/public/icon-512.png`.
 
