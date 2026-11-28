@@ -30,4 +30,5 @@ docker-compose.yml
 
 local.db
 local.db-*
+**/auth-secret
 .data

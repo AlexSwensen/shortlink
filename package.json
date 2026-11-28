@@ -1,5 +1,6 @@
 {
   "name": "shortlink",
+  "version": "0.0.0",
   "private": true,
   "workspaces": [
     "apps/*",
@@ -21,17 +22,32 @@
     "docker:logs": "docker compose logs -f",
     "env:generate": "varlock codegen --path ./apps/web/ && varlock codegen --path ./packages/db/",
     "postinstall": "varlock codegen --path ./apps/web/ && varlock codegen --path ./packages/db/",
-    "auth:generate": "cd apps/web && pnpm run auth:generate"
+    "auth:generate": "cd apps/web && pnpm run auth:generate",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "pnpm run build && pnpm --filter web run test:e2e",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepare": "husky || true"
   },
   "dependencies": {
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@commitlint/cli": "^21.2.4",
+    "@commitlint/config-conventional": "^21.2.4",
     "@shortlink/config": "workspace:*",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "catalog:",
+    "@vitest/coverage-v8": "^5.1.2",
+    "husky": "^9.1.7",
+    "jsdom": "^31.0.1",
+    "prettier": "^3.10.1",
     "turbo": "^2.11.11",
     "typescript": "catalog:",
-    "varlock": "catalog:"
+    "varlock": "catalog:",
+    "vitest": "^5.1.2"
   },
   "packageManager": "pnpm@12.23.0"
 }

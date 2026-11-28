@@ -1,0 +1,187 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Never cancel a run on main: it may be in the middle of a release.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  commitlint:
+    name: Commit messages
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec commitlint --from ${{ github.event.pull_request.base.sha }} --to ${{ github.event.pull_request.head.sha }} --verbose
+
+  lint:
+    name: Format & typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run format:check
+      - run: pnpm run check-types
+      - name: Check migrations match the schema
+        working-directory: packages/db
+        env:
+          # drizzle.config.ts loads the Varlock schema, which requires this to be set.
+          DATABASE_URL: file:./ci.db
+        run: |
+          pnpm exec drizzle-kit generate --name ci-check
+          if [ -n "$(git status --porcelain src/migrations)" ]; then
+            echo "::error::The Drizzle schema has changes without a migration. Run 'pnpm exec drizzle-kit generate' in packages/db and commit the result."
+            git status --porcelain src/migrations
+            exit 1
+          fi
+
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Run tests with coverage
+        shell: bash # enables pipefail so a failing test run isn't masked by tee
+        run: pnpm run test:coverage | tee unit-tests.log
+      - name: Coverage summary
+        if: always()
+        run: |
+          {
+            echo '### Unit test coverage'
+            echo '```'
+            sed -n '/Coverage report from v8/,$p' unit-tests.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: unit-coverage
+          path: coverage
+          if-no-files-found: ignore
+
+  e2e:
+    name: E2E & Playwright
+    runs-on: ubuntu-latest
+    env:
+      # Throwaway values for the production build; the test servers get their own env from playwright.config.ts.
+      BETTER_AUTH_URL: http://localhost:3001
+      DATABASE_URL: file:../../.data/build.db
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter web exec playwright install --with-deps chromium
+      - run: mkdir -p .data
+      - run: pnpm run build
+      - name: Run API and browser tests
+        run: pnpm --filter web run test:e2e
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          if-no-files-found: ignore
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    env:
+      # Throwaway values: the build only needs the variables to exist, real ones are supplied at runtime.
+      BETTER_AUTH_SECRET: ci-only-secret-ci-only-secret-ci-only-secret
+      BETTER_AUTH_URL: http://localhost:3001
+      DATABASE_URL: file:../../.data/local.db
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: mkdir -p .data
+      - run: pnpm run build
+      - name: Write build-time env secret
+        run: |
+          {
+            echo "BETTER_AUTH_SECRET=$BETTER_AUTH_SECRET"
+            echo "BETTER_AUTH_URL=$BETTER_AUTH_URL"
+            echo "DATABASE_URL=$DATABASE_URL"
+          } > "$RUNNER_TEMP/web.env"
+      - uses: docker/setup-buildx-action@v4
+      - name: Build Docker image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          push: false
+          secret-files: |
+            web_env=${{ runner.temp }}/web.env
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  release:
+    name: Draft release
+    needs: [lint, test, e2e, build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      # Pushes with a deploy key: it's the ruleset's only bypass, and GITHUB_TOKEN can't bypass on personal repos.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # Run via npx so semantic-release stays out of the project's dependencies.
+        # Preset v9, not v10: v10 needs conventional-changelog-writer@9, release-notes-generator@14 uses writer@8.
+        run: >-
+          npx --yes
+          -p semantic-release@25
+          -p @semantic-release/changelog@7
+          -p @semantic-release/git@11
+          -p @semantic-release/exec@7
+          -p conventional-changelog-conventionalcommits@9
+          semantic-release
+          --repository-url git@github.com:${{ github.repository }}.git

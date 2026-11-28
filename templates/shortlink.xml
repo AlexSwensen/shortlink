@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>shortlink</Name>
+  <Repository>ghcr.io/alexswensen/shortlink:latest</Repository>
+  <Registry>https://github.com/users/AlexSwensen/packages/container/package/shortlink</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/AlexSwensen/shortlink/issues</Support>
+  <Project>https://github.com/AlexSwensen/shortlink</Project>
+  <Overview>Shortlink is a self-hosted URL shortener with an admin dashboard, QR code generation and scan analytics (time, device, new vs returning visitors, and country/region/city). The first account created on your first visit becomes the admin and all further sign-ups are disabled automatically. Set "Public URL" to the exact address you use to open the app (including http/https and port). Scan locations need the visitor's IP, so they only appear when the app sits behind a reverse proxy that forwards X-Forwarded-For.</Overview>
+  <Category>Network:Web Tools:</Category>
+  <WebUI>http://[IP]:[PORT:3001]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/AlexSwensen/shortlink/main/templates/shortlink.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/AlexSwensen/shortlink/main/apps/web/public/icon-512.png</Icon>
+  <Config Name="Web UI port" Target="3001" Default="3001" Mode="tcp" Description="Port for the web app and short links." Type="Port" Display="always" Required="true" Mask="false">3001</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/shortlink" Mode="rw" Description="SQLite database and generated auth secret. Back this folder up." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/shortlink</Config>
+  <Config Name="Public URL" Target="BETTER_AUTH_URL" Default="http://YOUR-SERVER-IP:3001" Description="The exact URL you open the app at, e.g. http://192.168.1.10:3001 or https://link.example.com. Sign-in fails if this doesn't match." Type="Variable" Display="always" Required="true" Mask="false">http://YOUR-SERVER-IP:3001</Config>
+  <Config Name="Auth secret" Target="BETTER_AUTH_SECRET" Default="" Description="Optional, at least 32 characters. Key for signing sessions. Generated and stored in the data folder if empty." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="PUID" Target="PUID" Default="99" Description="User ID that owns the data folder (Unraid default: 99 = nobody)." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Description="Group ID that owns the data folder (Unraid default: 100 = users)." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+</Container>
