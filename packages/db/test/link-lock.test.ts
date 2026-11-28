@@ -114,6 +114,62 @@ describe("locked link triggers", () => {
     });
   });
 
+  // Rows are also addressable by rowid (aliases oid and _rowid_), which REPLACE can collide on.
+  describe("rowid collisions", () => {
+    const lockedRowid = "(select rowid from link where id = 'locked')";
+    const cases: [string, string][] = [
+      [
+        "INSERT OR REPLACE with the locked link's rowid",
+        `insert or replace into link(rowid, id, slug, target_url) values (${lockedRowid}, 'rw', 'rw', 'https://evil.example')`,
+      ],
+      [
+        "UPDATE OR REPLACE of rowid",
+        `update or replace link set rowid = ${lockedRowid} where id = 'rw-source'`,
+      ],
+      [
+        "UPDATE OR REPLACE of _rowid_",
+        `update or replace link set _rowid_ = ${lockedRowid} where id = 'rw-source'`,
+      ],
+      [
+        "UPDATE OR REPLACE of oid",
+        `update or replace link set oid = ${lockedRowid} where id = 'rw-source'`,
+      ],
+      [
+        "UPDATE OR REPLACE from a row with a NULL id onto a locked slug",
+        "update or replace link set slug = 'locked' where id is null",
+      ],
+    ];
+
+    it.each(cases)("refuse %s", async (_name, statement) => {
+      await ctx.db
+        .insert(link)
+        .values({ id: "rw-source", slug: "rw-source", targetUrl: "https://example.com/rw" })
+        .onConflictDoNothing();
+      // Text primary keys may be NULL in SQLite, so such a row can exist.
+      await ctx.db.run(
+        sql`insert or ignore into link(id, slug, target_url) values (NULL, 'null-id', 'https://example.com/n')`,
+      );
+      await ctx.db.run(
+        sql`insert or ignore into click(id, link_id, device_type, visitor_id, is_new_visitor) values ('rw-click', 'locked', 'desktop', 'v', 1)`,
+      );
+
+      await expectAborted(() => ctx.db.run(sql.raw(statement)), /cannot be replaced/);
+
+      expect(await find("locked")).toMatchObject({ slug: "locked", locked: true });
+      const scans = await ctx.db.all(sql`select id from click where link_id = 'locked'`);
+      expect(scans).toHaveLength(1);
+    });
+
+    it("still allows normal inserts and updates while a link is locked", async () => {
+      await ctx.db
+        .insert(link)
+        .values({ id: "normal", slug: "normal", targetUrl: "https://example.com/normal" });
+      await ctx.db.update(link).set({ title: "Fine" }).where(eq(link.id, "normal"));
+      await ctx.db.run(sql`update link set rowid = 1000000 where id = 'normal'`);
+      expect(await find("normal")).toMatchObject({ title: "Fine" });
+    });
+  });
+
   it("do not stop other edits to a locked link", async () => {
     await ctx.db
       .update(link)
