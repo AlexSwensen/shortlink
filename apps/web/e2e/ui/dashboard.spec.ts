@@ -198,6 +198,37 @@ test.describe("Admin dashboard", () => {
     expect((await page.request.get("/ui-demo", { maxRedirects: 0 })).status()).toBe(404);
   });
 
+  test("locks a link permanently after confirmation", async () => {
+    await page.goto("/dashboard");
+    await page.getByLabel("Destination URL").fill("https://example.com/keep");
+    await page.getByLabel("Custom slug (optional)").fill("keep-me");
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(row("keep-me")).toBeVisible();
+    await expect(row("keep-me").getByRole("img", { name: "Locked" })).toHaveCount(0);
+
+    // Dismissing the confirmation leaves the link unlocked.
+    page.once("dialog", (dialog) => dialog.dismiss());
+    await row("keep-me").getByRole("button", { name: "Lock link" }).click();
+    await expect(row("keep-me").getByRole("img", { name: "Locked" })).toHaveCount(0);
+
+    page.once("dialog", (dialog) => {
+      expect(dialog.message()).toContain("can never be unlocked or deleted");
+      return dialog.accept();
+    });
+    await row("keep-me").getByRole("button", { name: "Lock link" }).click();
+
+    await expect(row("keep-me").getByRole("img", { name: "Locked" })).toBeVisible();
+    await expect(row("keep-me").getByRole("button", { name: "Lock link" })).toHaveCount(0);
+    await expect(row("keep-me").getByRole("button", { name: "Delete link" })).toBeDisabled();
+    expect(await page.getByRole("button", { name: /unlock/i }).count()).toBe(0);
+
+    // The lock survives a reload and shows in the link's details.
+    await page.reload();
+    await expect(row("keep-me").getByRole("img", { name: "Locked" })).toBeVisible();
+    await row("keep-me").getByRole("button", { name: "Analytics" }).click();
+    await expect(page.getByText("this link can never be unlocked or deleted")).toBeVisible();
+  });
+
   test("signs out, keeps sign-up closed, and signs back in", async () => {
     await page.goto("/dashboard");
     await page.getByRole("button", { name: ADMIN.name }).click();

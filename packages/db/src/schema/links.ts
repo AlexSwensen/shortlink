@@ -14,6 +14,8 @@ export const link = sqliteTable("link", {
   targetUrl: text("target_url").notNull(),
   title: text("title"),
   enabled: integer("enabled", { mode: "boolean" }).default(true).notNull(),
+  // A locked link can never be unlocked or deleted (enforced by database triggers).
+  locked: integer("locked", { mode: "boolean" }).default(false).notNull(),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).default(nowMs).notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" })
     .default(nowMs)

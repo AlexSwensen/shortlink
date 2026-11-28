@@ -220,6 +220,43 @@ test.describe("API end to end", () => {
     expect((await query(admin, "links.get", { id: linkId })).status()).toBe(404);
   });
 
+  test("locks a link permanently so it can't be deleted", async ({ playwright, baseURL }) => {
+    const created = (await data(
+      await mutate(admin, "links.create", { url: "https://example.com/keep", slug: "keep" }),
+    )) as { id: string; locked: boolean };
+    expect(created.locked).toBe(false);
+
+    expect(
+      ((await data(await mutate(admin, "links.lock", { id: created.id }))) as { locked: boolean })
+        .locked,
+    ).toBe(true);
+    // Locking again is harmless.
+    expect((await mutate(admin, "links.lock", { id: created.id })).ok()).toBe(true);
+
+    const deletion = await mutate(admin, "links.delete", { id: created.id });
+    expect(deletion.status()).toBe(403);
+    expect((await deletion.json()).error.message).toBe("Locked links can't be deleted");
+
+    // There is no unlock: `locked` is ignored by update and stays set.
+    await mutate(admin, "links.update", { id: created.id, locked: false, title: "Pinned" });
+    const link = (await data(await query(admin, "links.get", { id: created.id }))) as {
+      locked: boolean;
+      title: string;
+    };
+    expect(link).toMatchObject({ locked: true, title: "Pinned" });
+
+    // The short link keeps working.
+    const visitor = await newVisitor(playwright, baseURL);
+    expect((await visitor.get("/keep", { maxRedirects: 0 })).status()).toBe(307);
+    await visitor.dispose();
+
+    const list = (await data(await query(admin, "links.list"))) as {
+      slug: string;
+      locked: boolean;
+    }[];
+    expect(list.find((l) => l.slug === "keep")?.locked).toBe(true);
+  });
+
   test("signs in and out", async ({ playwright, baseURL }) => {
     const ctx = await playwright.request.newContext({
       baseURL,

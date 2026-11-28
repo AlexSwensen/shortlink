@@ -1,6 +1,6 @@
 import { link, click } from "@shortlink/db/schema/links";
 import { TRPCError } from "@trpc/server";
-import { count, countDistinct, desc, eq } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { protectedProcedure, router } from "../index";
@@ -8,13 +8,18 @@ import { generateSlug, slugSchema, targetUrlSchema } from "../slugs";
 import { getStats } from "../stats";
 import { isValidTimeZone } from "../timezone";
 
-// True when the error (or one it wraps) is a violation of the unique index on `link.slug`.
-function isSlugConflict(error: unknown) {
+// True when the error (or one it wraps) has a message containing `text`.
+function causedBy(error: unknown, text: string) {
   for (let e = error; e instanceof Error; e = e.cause) {
-    if (e.message.includes("UNIQUE constraint failed: link.slug")) return true;
+    if (e.message.includes(text)) return true;
   }
   return false;
 }
+
+// A slug that is taken, including by a locked link (whose database trigger reports it differently).
+const isSlugConflict = (error: unknown) =>
+  causedBy(error, "UNIQUE constraint failed: link.slug") ||
+  causedBy(error, "Locked links cannot be replaced");
 
 function conflict() {
   return new TRPCError({ code: "CONFLICT", message: "That slug is already in use" });
@@ -29,6 +34,7 @@ export const linksRouter = router({
         targetUrl: link.targetUrl,
         title: link.title,
         enabled: link.enabled,
+        locked: link.locked,
         createdAt: link.createdAt,
         clicks: count(click.id),
         uniqueVisitors: countDistinct(click.visitorId),
@@ -117,10 +123,37 @@ export const linksRouter = router({
       return updated;
     }),
 
+  // Locking is permanent: there is deliberately no way to unlock a link, and the database
+  // refuses to delete or unlock a locked link.
+  lock: protectedProcedure.input(z.object({ id: z.string() })).mutation(async ({ ctx, input }) => {
+    const [locked] = await ctx.db
+      .update(link)
+      .set({ locked: true })
+      .where(eq(link.id, input.id))
+      .returning();
+    if (!locked) throw new TRPCError({ code: "NOT_FOUND", message: "Link not found" });
+    return locked;
+  }),
+
   delete: protectedProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      await ctx.db.delete(link).where(eq(link.id, input.id));
+      // The unlocked check is part of the DELETE itself, so a lock that lands at any moment can't
+      // be missed (and it holds on databases without the locking triggers).
+      const deleted = await ctx.db
+        .delete(link)
+        .where(and(eq(link.id, input.id), eq(link.locked, false)))
+        .returning({ id: link.id });
+      if (deleted.length > 0) return;
+
+      const [remaining] = await ctx.db
+        .select({ id: link.id })
+        .from(link)
+        .where(eq(link.id, input.id))
+        .limit(1);
+      if (remaining) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Locked links can't be deleted" });
+      }
     }),
 
   // Omit `id` for stats across all links.
