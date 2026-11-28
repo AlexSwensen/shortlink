@@ -10,7 +10,8 @@ function niceStep(max: number) {
   const magnitude = 10 ** Math.floor(Math.log10(raw));
   const fraction = raw / magnitude;
   const nice = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10;
-  return nice * magnitude;
+  // Scan counts are whole numbers, so never use a fractional step.
+  return Math.max(1, nice * magnitude);
 }
 
 // `day` is a local calendar date (YYYY-MM-DD), so format it as UTC to avoid shifting it again.
