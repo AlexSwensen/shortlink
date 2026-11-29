@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { createClient } from "@libsql/client";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createDb } from "../src";
 import { migrateDatabase } from "../src/migrate";
@@ -13,9 +13,9 @@ const ALL = path.resolve(import.meta.dirname, "../src/migrations");
 const dir = mkdtempSync(path.join(tmpdir(), "shortlink-upgrade-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-// Migrations that have been released, with the SHA-256 of their SQL (line endings normalised).
+// Every migration that has been released, with the SHA-256 of its SQL (line endings normalised).
 // Deployed databases have already run these, so editing one never reaches them: ship a new
-// migration instead. When a release ships new migrations, add them here.
+// migration instead. When a release ships new migrations, add them here. This registry only grows.
 const RELEASED: Record<string, string> = {
   "20261128211915_init": "793d588e2b5a9289c55249f8e5795dd5bde1121197c17d00da8f24799cecd6e2",
   "20261128215127_single-admin": "6fb529ec335b125e957d095c2df830669a802c1f54589fd29643fa6bba1e7ac5",
@@ -23,6 +23,24 @@ const RELEASED: Record<string, string> = {
   "20261128230248_link-lock-triggers":
     "329204251a5054883a1d2fe8618c38531a7093cb2beb10b95b48a103df4c4598",
 };
+
+// The migrations a site running release 1.1.0 has applied. Unlike RELEASED this list is fixed: it
+// is the starting point of the upgrade tests below and must not grow when later releases are
+// added to RELEASED (a later release gets its own list if it needs an upgrade test).
+const RELEASE_1_1_0 = [
+  "20261128211915_init",
+  "20261128215127_single-admin",
+  "20261128230247_link-lock",
+  "20261128230248_link-lock-triggers",
+];
+
+const release110 = path.join(dir, "release-1.1.0");
+beforeAll(() => {
+  mkdirSync(release110);
+  for (const name of RELEASE_1_1_0) {
+    cpSync(path.join(ALL, name), path.join(release110, name), { recursive: true });
+  }
+});
 
 const checksum = (name: string) =>
   createHash("sha256")
@@ -38,26 +56,32 @@ describe("released migrations", () => {
   });
 });
 
+describe("migration registry", () => {
+  const folders = readdirSync(ALL).filter((name) => /^\d{14}_/.test(name));
+
+  it("lists the released migrations first, in order", () => {
+    const registered = Object.keys(RELEASED);
+    expect(folders.slice(0, registered.length)).toEqual(registered);
+  });
+
+  it("registers every migration of release 1.1.0, which are the first ones", () => {
+    expect(folders.slice(0, RELEASE_1_1_0.length)).toEqual(RELEASE_1_1_0);
+    for (const name of RELEASE_1_1_0) expect(RELEASED).toHaveProperty(name);
+  });
+
+  it("has newer migrations for the upgrade tests to apply", () => {
+    expect(folders.length).toBeGreaterThan(RELEASE_1_1_0.length);
+  });
+});
+
 describe("upgrading a database from release 1.1.0", () => {
   const dbFile = path.join(dir, "site.db");
   const url = `file:${dbFile}`;
   const raw = createClient({ url });
 
-  it("only adds new migrations after the released ones", () => {
-    const released = Object.keys(RELEASED);
-    const folders = readdirSync(ALL).filter((name) => /^\d{14}_/.test(name));
-    expect(folders.slice(0, released.length)).toEqual(released);
-    expect(folders.length).toBeGreaterThan(released.length);
-  });
-
   it("applies the new migrations on top of existing data without losing any of it", async () => {
-    const released = path.join(dir, "released");
-    mkdirSync(released);
-    for (const name of Object.keys(RELEASED))
-      cpSync(path.join(ALL, name), path.join(released, name), { recursive: true });
-
     const db = createDb({ DATABASE_URL: url });
-    await migrateDatabase(db, released);
+    await migrateDatabase(db, release110);
     await raw.execute(
       "insert into link(id,slug,target_url,locked) values ('L','locked','https://a.example',1)",
     );
@@ -76,15 +100,18 @@ describe("upgrading a database from release 1.1.0", () => {
     ).rows
       .map((r) => String(r.name))
       .sort();
-    expect(triggers).toEqual([
-      "link_locked_no_delete",
-      "link_locked_no_replace_insert",
-      "link_locked_no_replace_update",
-      "link_locked_no_unlock",
-      "link_locked_rowid_reserved_insert",
-      "link_locked_rowid_reserved_update",
-      "user_single_admin",
-    ]);
+    // Later releases may add more triggers; these must always be there.
+    expect(triggers).toEqual(
+      expect.arrayContaining([
+        "link_locked_no_delete",
+        "link_locked_no_replace_insert",
+        "link_locked_no_replace_update",
+        "link_locked_no_unlock",
+        "link_locked_rowid_reserved_insert",
+        "link_locked_rowid_reserved_update",
+        "user_single_admin",
+      ]),
+    );
     expect((await raw.execute("select count(*) n from link")).rows[0]?.n).toBe(2);
     expect((await raw.execute("select count(*) n from click")).rows[0]?.n).toBe(1);
   });
@@ -102,11 +129,10 @@ describe("upgrading a database from release 1.1.0", () => {
   it("moves a locked link that sits at rowid -1 out of the way", async () => {
     // Possible on a 1.1.0 database only by editing it directly; the upgrade has to repair it.
     const db2 = path.join(dir, "negative.db");
-    const released = path.join(dir, "released");
     const url2 = `file:${db2}`;
     const raw2 = createClient({ url: url2 });
     const handle = createDb({ DATABASE_URL: url2 });
-    await migrateDatabase(handle, released);
+    await migrateDatabase(handle, release110);
     await raw2.execute(
       "insert into link(id,slug,target_url,locked) values ('L','locked','https://a.example',1)",
     );
@@ -139,7 +165,7 @@ describe("upgrading a database from release 1.1.0", () => {
       const url3 = `file:${file}`;
       const raw3 = createClient({ url: url3 });
       const handle = createDb({ DATABASE_URL: url3 });
-      await migrateDatabase(handle, path.join(dir, "released"));
+      await migrateDatabase(handle, release110);
 
       await raw3.execute(
         "insert into link(id,slug,target_url,locked) values ('L','locked','https://a.example',1)",
