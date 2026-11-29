@@ -1,3 +1,11 @@
+## [1.1.1](https://github.com/AlexSwensen/shortlink/compare/v1.1.0...v1.1.1) (2026-11-29)
+
+### Bug Fixes
+
+* guard locked links against rowid and null id replacement ([3512c4b](https://github.com/AlexSwensen/shortlink/commit/3512c4b8cd5f5c13118b72a7f0c27e6d9735ed51))
+* pick an unused rowid without overflowing when repairing rowid -1 ([d8db933](https://github.com/AlexSwensen/shortlink/commit/d8db933c7ad0d45c0de61d93f17dd9d502dc2f96))
+* reserve rowid -1 for unlocked links and pin released migrations ([18ce1e8](https://github.com/AlexSwensen/shortlink/commit/18ce1e858c9ba1f8ec882c94ab565da9702eff0f))
+
 ## [1.1.0](https://github.com/AlexSwensen/shortlink/compare/v1.0.0...v1.1.0) (2026-11-28)
 
 ### Features
