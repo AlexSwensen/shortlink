@@ -79,7 +79,7 @@ There is no linter. Validate with `pnpm run format:check`, `pnpm run check-types
 - **Commits:** Conventional Commits, enforced by commitlint (husky `commit-msg` hook and a PR check). `feat` = minor, `fix`/`perf` = patch, `!` or a `BREAKING CHANGE` footer = major.
 - **CI** (`.github/workflows/ci.yml`): commitlint (PRs), `format:check` + `check-types` + migration drift check, unit tests with coverage, Playwright e2e (report uploaded as an artifact), `pnpm run build` + Docker image build (not pushed), then on `main` semantic-release creates a **draft** GitHub release, updates `CHANGELOG.md`, and stamps the version into `package.json` and `apps/web/package.json` via `scripts/set-version.mjs`. Needs the `RELEASE_DEPLOY_KEY` repository secret.
 - **Publish** (`.github/workflows/publish.yml`): publishing the draft release builds the multi-arch image and pushes `ghcr.io/alexswensen/shortlink` (version, major.minor, major, latest). No Docker Hub.
-- **Unraid:** `templates/shortlink.xml` (container template) and `ca_profile.xml` (Community Applications profile); the icon is `apps/web/public/icon-512.png`.
+- **Unraid:** the container template (`templates/shortlink.xml`) and Community Applications profile live in [AlexSwensen/unraid-community-apps](https://github.com/AlexSwensen/unraid-community-apps), not in this repo. When a change adds, renames or removes an env var, port, or the `/data` path, update the template there in the same change set. The template icon is served from this repo at `apps/web/public/icon-512.png`, so don't move or rename that file.
 
 ## Gotchas
 

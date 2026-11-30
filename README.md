@@ -120,10 +120,10 @@ Shortlink ships an Unraid container template, so you can install it from the Doc
 
    ```bash
    wget -O /boot/config/plugins/dockerMan/templates-user/shortlink.xml \
-     https://raw.githubusercontent.com/AlexSwensen/shortlink/main/templates/shortlink.xml
+     https://raw.githubusercontent.com/AlexSwensen/unraid-community-apps/main/templates/shortlink.xml
    ```
 
-   If Shortlink is listed in Community Applications, you can skip this and install it from the **Apps** tab instead.
+   The template is maintained in [AlexSwensen/unraid-community-apps](https://github.com/AlexSwensen/unraid-community-apps). If Shortlink is listed in Community Applications, you can skip this and install it from the **Apps** tab instead.
 
 2. Go to the **Docker** tab, click **Add Container**, and choose **shortlink** from the **Template** dropdown.
 3. Review the settings:
